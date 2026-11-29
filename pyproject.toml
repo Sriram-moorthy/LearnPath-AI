@@ -1,0 +1,21 @@
+[project]
+name = "learnpath-ai"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "alembic>=1.20.1",
+    "argon2-cffi>=23.1.0",
+    "email-validator>=2.2.0",
+    "fastapi>=0.163.1",
+    "httpx>=0.28.1",
+    "psycopg2-binary>=2.9.13",
+    "pydantic-settings>=2.16.3",
+    "PyJWT>=2.10.1",
+    "pytest>=9.2.0",
+    "python-dotenv>=1.1.0",
+    "slowapi>=0.1.9",
+    "sqlalchemy>=2.1.9",
+    "uvicorn>=0.54.0",
+]
