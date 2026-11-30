@@ -1,4 +1,4 @@
-﻿"""FastAPI application."""
+"""FastAPI application."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from slowapi.errors import RateLimitExceeded
 from backend.auth.router import limiter as auth_limiter
 from backend.auth.router import router as auth_router
 from backend.core.config import get_settings
+from backend.courses.router import router as courses_router
 from backend.invitations.router import router as invitations_router
 from backend.services.email_sender import EmailSender, SMTPEmailSender
 
@@ -31,7 +32,7 @@ def create_app(email_sender: EmailSender | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
 
@@ -42,6 +43,7 @@ def create_app(email_sender: EmailSender | None = None) -> FastAPI:
 
     app.include_router(auth_router)
     app.include_router(invitations_router)
+    app.include_router(courses_router)
     return app
 
 
