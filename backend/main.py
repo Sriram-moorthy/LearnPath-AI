@@ -15,18 +15,35 @@ from backend.auth.router import router as auth_router
 from backend.core.config import get_settings
 from backend.courses.router import router as courses_router
 from backend.invitations.router import router as invitations_router
+from backend.llm.circuit_breaker import CircuitBreaker
+from backend.llm.client import LLMClient
+from backend.llm.fake_client import FakeLLMClient
+from backend.llm.gemini_client import GeminiClient
 from backend.services.email_sender import EmailSender, SMTPEmailSender
 
 logger = logging.getLogger(__name__)
 
 
-def create_app(email_sender: EmailSender | None = None) -> FastAPI:
+def create_app(
+    email_sender: EmailSender | None = None,
+    llm_client: LLMClient | None = None,
+) -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="LearnPath AI")
 
     app.state.limiter = auth_limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
     app.state.email_sender = email_sender or SMTPEmailSender()
+    if llm_client is not None:
+        app.state.llm_client = llm_client
+    elif settings.llm_provider == "fake":
+        app.state.llm_client = FakeLLMClient()
+    else:
+        breaker = CircuitBreaker(
+            failure_threshold=settings.circuit_breaker_failure_threshold,
+            cooldown_seconds=settings.circuit_breaker_cooldown_seconds,
+        )
+        app.state.llm_client = GeminiClient(circuit_breaker=breaker)
 
     app.add_middleware(
         CORSMiddleware,

@@ -1,4 +1,4 @@
-﻿"""Application settings loaded from environment variables."""
+"""Application settings loaded from environment variables."""
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -38,6 +38,20 @@ class Settings(BaseSettings):
     smtp_from: str | None = None
     smtp_use_tls: bool = True
 
+    llm_provider: str = "gemini"
+    llm_api_key: str | None = None
+    llm_model: str | None = None
+    llm_timeout_seconds: int = 30
+    llm_max_retries: int = 1
+    llm_backoff_base_seconds: float = 1.0
+    llm_backoff_max_total_seconds: float = 20.0
+    circuit_breaker_failure_threshold: int = 5
+    circuit_breaker_cooldown_seconds: float = 60.0
+    quiz_default_question_count: int = 5
+    onboarding_default_questions_per_skill: int = 2
+    generate_rate_limit: str = "10/hour"
+    transcript_prompt_max_chars: int = 12000
+
     @field_validator("jwt_secret")
     @classmethod
     def validate_jwt_secret(cls, value: str) -> str:
@@ -58,6 +72,14 @@ class Settings(BaseSettings):
         normalized = value.lower()
         if normalized not in {"lax", "strict", "none"}:
             raise ValueError("COOKIE_SAMESITE must be lax, strict, or none")
+        return normalized
+
+    @field_validator("llm_provider")
+    @classmethod
+    def validate_llm_provider(cls, value: str) -> str:
+        normalized = value.strip().lower()
+        if normalized not in {"gemini", "fake"}:
+            raise ValueError("LLM_PROVIDER must be gemini or fake")
         return normalized
 
     @property

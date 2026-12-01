@@ -39,6 +39,7 @@ os.environ.setdefault("COOKIE_SAMESITE", "lax")
 os.environ.setdefault("CORS_ORIGINS", "http://localhost:5173")
 os.environ.setdefault("FRONTEND_URL", "http://localhost:5173")
 os.environ.setdefault("LOGIN_RATE_LIMIT", "10/minute")
+os.environ.setdefault("LLM_PROVIDER", "fake")
 
 from backend.core.config import reset_settings  # noqa: E402
 from backend.db import reset_db_state  # noqa: E402
@@ -223,6 +224,13 @@ def fake_email_sender():
 
 
 @pytest.fixture
+def fake_llm_client():
+    from backend.llm.fake_client import FakeLLMClient
+
+    return FakeLLMClient()
+
+
+@pytest.fixture
 def db_session(engine):
     connection = engine.connect()
     transaction = connection.begin()
@@ -234,7 +242,7 @@ def db_session(engine):
 
 
 @pytest.fixture
-def app(db_session, fake_email_sender):
+def app(db_session, fake_email_sender, fake_llm_client):
     from backend.auth.dependencies import require_admin, require_learner
     from backend.auth.router import limiter as auth_limiter
     from backend.db import get_db_session
@@ -245,7 +253,10 @@ def app(db_session, fake_email_sender):
         auth_limiter._storage.reset()
     except Exception:
         pass
-    application = create_app(email_sender=fake_email_sender)
+    application = create_app(
+        email_sender=fake_email_sender,
+        llm_client=fake_llm_client,
+    )
 
     def override_get_db():
         try:
