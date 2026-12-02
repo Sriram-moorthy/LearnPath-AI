@@ -34,3 +34,46 @@ Refresh cookies are set with `HttpOnly`, `Secure` (configurable), `SameSite` (co
 - No multi-admin/company admin invitations, MFA, or SSO.
 - No bulk CSV invitations.
 - No grace window for concurrent refresh requests; two simultaneous refreshes can trigger reuse detection and log the user out.
+
+## Course management
+
+### Admin flow
+1. Create a `draft` course via `POST /courses`.
+2. Add video-based modules via `POST /courses/{course_id}/modules` (including `title`, `description`, `video_url`, `difficulty`, `skill_tag`, optional `duration_minutes`, and optional `transcript`). Modules can be reordered (`PUT /courses/{course_id}/modules/order`) or soft-archived (`DELETE /courses/{course_id}/modules/{module_id}`).
+3. Create or generate assessments:
+   - **Module quizzes:** `POST /courses/{course_id}/modules/{module_id}/quiz` (empty draft) or `.../quiz/generate` (LLM-generated draft).
+   - **Onboarding assessment:** `POST /courses/{course_id}/onboarding-assessment` (empty draft) or `.../onboarding-assessment/generate` (LLM-generated draft covering all distinct non-archived module `skill_tag`s).
+4. Review and edit `draft` assessments and questions (`GET/PATCH /assessments/{id}`, `POST /assessments/{id}/questions`, `PATCH/DELETE /questions/{id}`), then publish each assessment (`POST /assessments/{id}/publish`).
+5. Publish the course via `POST /courses/{course_id}/publish`. A course can be published only when it has at least one non-archived module, a `published` onboarding assessment with at least one question, and at least one onboarding question for every distinct module `skill_tag`.
+
+### Published assessment rules
+- Published assessments cannot be regenerated, edited, or have questions added, modified, or deleted (`409`).
+- To change a published assessment, unpublish it first (`POST /assessments/{id}/unpublish`). Unpublishing is blocked (`409`) once any learner `assessment_attempts` exist for it so historical scores stay consistent.
+
+### Configuring the LLM key and model
+Set these in `backend/.env` (or environment variables):
+- `LLM_PROVIDER=gemini` (or `fake` for local testing without an API key)
+- `LLM_API_KEY=<your Google AI Studio API key>`
+- `LLM_MODEL=<model name, e.g. gemini-2.5-flash>`
+
+If `LLM_API_KEY` or `LLM_MODEL` is not set, the application still starts normally and generate endpoints return `503` (`"AI generation is not configured"`).
+
+### Retry, backoff, and circuit-breaker behavior
+- **Transient provider errors (`429` and `5xx`):** `GeminiClient` automatically retries with exponential backoff plus random jitter, honoring any `Retry-After` header sent by the provider, without sleeping past `LLM_BACKOFF_MAX_TOTAL_SECONDS` (default 20s). Timeouts and non-`429` `4xx` errors are not retried.
+- **Invalid LLM output:** If the model returns malformed JSON or fails validation (e.g., wrong option count or unknown `skill_tag`), the generator retries up to `LLM_MAX_RETRIES` times (default 1). If it still fails, nothing is saved and the endpoint returns `502`.
+- **Circuit breaker:** After `CIRCUIT_BREAKER_FAILURE_THRESHOLD` (default 5) consecutive provider failures, the in-memory circuit breaker opens for `CIRCUIT_BREAKER_COOLDOWN_SECONDS` (default 60s) and immediately returns `503` without calling the provider. After the cooldown, it allows one trial call; if that succeeds, normal traffic resumes. Invalid-output failures do not trip the breaker.
+
+### Known gaps (MVP)
+- Video upload and hosting (URL only); no automatic duration detection.
+- Multiple-choice questions only (no short-answer questions).
+- No sections or chapters above modules.
+- Editing questions of a published assessment requires unpublishing first, which is blocked once attempts exist.
+- No automatic handling for learners who already have a path when modules are added, archived, or reordered later.
+- Learner-facing endpoints, path generation, emails, analytics, and frontend are out of scope for this module.
+- Free LLM tiers have daily and per-minute limits; generate endpoints return clear `429`/`502`/`503` errors and every assessment can be written by hand.
+
+### Next steps
+- Async generation jobs (background queue) for large courses.
+- Shared/distributed rate limiter (e.g., Redis-backed) across multiple API workers.
+- Multi-provider LLM fallback when the primary provider is unavailable.
+- Per-organization LLM usage quotas and metering.
