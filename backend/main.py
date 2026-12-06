@@ -16,6 +16,7 @@ from backend.auth.router import router as auth_router
 from backend.core.config import get_settings
 from backend.courses.router import router as courses_router
 from backend.invitations.router import router as invitations_router
+from backend.learner.router import router as learner_router
 from backend.llm.circuit_breaker import CircuitBreaker
 from backend.llm.client import LLMClient
 from backend.llm.fake_client import FakeLLMClient
@@ -63,6 +64,7 @@ def create_app(
     app.include_router(invitations_router)
     app.include_router(courses_router)
     app.include_router(assessments_router)
+    app.include_router(learner_router)
     return app
 
 

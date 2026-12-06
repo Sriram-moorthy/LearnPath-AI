@@ -1,0 +1,133 @@
+"""Enrollment repository."""
+
+from __future__ import annotations
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from backend.models.assessment import Assessment
+from backend.models.assessment_attempt import AssessmentAttempt
+from backend.models.course import Course
+from backend.models.enrollment import Enrollment
+
+
+class EnrollmentRepository:
+    def __init__(self, db: Session) -> None:
+        self.db = db
+
+    def get_by_user_and_course(self, user_id: int, course_id: int) -> Enrollment | None:
+        stmt = select(Enrollment).where(
+            Enrollment.user_id == user_id,
+            Enrollment.course_id == course_id,
+        )
+        return self.db.execute(stmt).scalar_one_or_none()
+
+    def create(
+        self,
+        *,
+        organization_id: int,
+        user_id: int,
+        course_id: int,
+    ) -> Enrollment:
+        enrollment = Enrollment(
+            organization_id=organization_id,
+            user_id=user_id,
+            course_id=course_id,
+            status="assessment_pending",
+        )
+        self.db.add(enrollment)
+        self.db.flush()
+        return enrollment
+
+    def get_by_id_for_user(
+        self,
+        enrollment_id: int,
+        user_id: int,
+        organization_id: int,
+    ) -> Enrollment | None:
+        stmt = select(Enrollment).where(
+            Enrollment.id == enrollment_id,
+            Enrollment.user_id == user_id,
+            Enrollment.organization_id == organization_id,
+        )
+        return self.db.execute(stmt).scalar_one_or_none()
+
+    def _onboarding_submitted_subquery(self):
+        return (
+            select(AssessmentAttempt.id)
+            .join(Assessment, Assessment.id == AssessmentAttempt.assessment_id)
+            .where(
+                AssessmentAttempt.enrollment_id == Enrollment.id,
+                Assessment.ass_type == "onboarding",
+            )
+            .correlate(Enrollment)
+            .exists()
+        )
+
+    def list_for_user(
+        self,
+        *,
+        user_id: int,
+        organization_id: int,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[dict], int]:
+        base_filter = [
+            Enrollment.user_id == user_id,
+            Enrollment.organization_id == organization_id,
+        ]
+
+        count_stmt = (
+            select(func.count()).select_from(Enrollment).where(*base_filter)
+        )
+        total = self.db.execute(count_stmt).scalar_one()
+
+        stmt = (
+            select(
+                Enrollment,
+                Course.title.label("course_title"),
+                self._onboarding_submitted_subquery().label("onboarding_submitted"),
+            )
+            .join(Course, Course.id == Enrollment.course_id)
+            .where(*base_filter)
+            .order_by(Enrollment.enrolled_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        rows = self.db.execute(stmt).all()
+        return [
+            {
+                "enrollment": row[0],
+                "course_title": row[1],
+                "onboarding_submitted": bool(row[2]),
+            }
+            for row in rows
+        ], total
+
+    def get_detail_for_user(
+        self,
+        enrollment_id: int,
+        user_id: int,
+        organization_id: int,
+    ) -> dict | None:
+        stmt = (
+            select(
+                Enrollment,
+                Course.title.label("course_title"),
+                self._onboarding_submitted_subquery().label("onboarding_submitted"),
+            )
+            .join(Course, Course.id == Enrollment.course_id)
+            .where(
+                Enrollment.id == enrollment_id,
+                Enrollment.user_id == user_id,
+                Enrollment.organization_id == organization_id,
+            )
+        )
+        row = self.db.execute(stmt).one_or_none()
+        if row is None:
+            return None
+        return {
+            "enrollment": row[0],
+            "course_title": row[1],
+            "onboarding_submitted": bool(row[2]),
+        }

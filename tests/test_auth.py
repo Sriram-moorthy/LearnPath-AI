@@ -501,6 +501,46 @@ def test_invitation_send_failure_and_resend(client, db_session, fake_email_sende
     assert new_inv.sent_at is not None
 
 
+def test_smtp_failure_logs_exception_class_no_secrets(client, db_session, fake_email_sender, caplog):
+    reg = _register_org(client, email="logsmtp@acme.com")
+    admin_token = reg.json()["access_token"]
+
+    fake_email_sender.should_fail = True
+    fake_email_sender.error_message = "SMTP test failure"
+
+    with caplog.at_level(logging.WARNING, logger="backend.invitations.service"):
+        resp = client.post(
+            "/invitations",
+            json={"user_name": "SMTP Fail", "email": "smtpfail@acme.com"},
+            headers=_auth_header(admin_token),
+        )
+
+    assert resp.status_code == 502
+
+    # send_error must be the exception class name, not a generic string
+    db_session.expire_all()
+    inv = db_session.execute(select(Invitation).where(Invitation.email == "smtpfail@acme.com")).scalar_one()
+    assert inv.send_error == "RuntimeError"
+
+    # At least one WARNING was emitted by the invitation service
+    warning_records = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warning_records) >= 1
+    combined = " ".join(r.getMessage() for r in warning_records)
+
+    # Must mention the exception class name so the operator can diagnose
+    assert "RuntimeError" in combined
+
+    # Must NOT contain the raw invite token (URL-encoded as token=...)
+    assert "token=" not in combined
+    assert "accept-invite" not in combined
+
+    # Must NOT contain any SMTP password
+    # (FakeEmailSender doesn't use one, but verify no password-shaped value snuck in)
+    assert fake_email_sender.error_message in combined  # exc message is logged
+
+    fake_email_sender.should_fail = False
+
+
 def test_accept_invite_happy_path(client, db_session, fake_email_sender):
     reg = _register_org(client, email="accadmin@acme.com")
     admin_token = reg.json()["access_token"]

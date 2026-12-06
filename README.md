@@ -77,3 +77,40 @@ If `LLM_API_KEY` or `LLM_MODEL` is not set, the application still starts normall
 - Shared/distributed rate limiter (e.g., Redis-backed) across multiple API workers.
 - Multi-provider LLM fallback when the primary provider is unavailable.
 - Per-organization LLM usage quotas and metering.
+
+## Learner flow
+
+Learners receive accounts via the invitation flow (see Authentication above). Once logged in with a `learner` role token they can browse, enroll, and take the onboarding assessment.
+
+### Browse and enroll
+- `GET /learner/courses` — Paginated list of published courses of the learner's organization (`page`, `page_size`). Each item includes `module_count` (non-archived modules only), `enrollment_status` and `enrollment_id` for the learner's own enrollment.
+- `GET /learner/courses/{course_id}` — Full course detail including non-archived modules ordered by `order_index`. Module fields: `id`, `title`, `description`, `difficulty`, `skill_tag`, `duration_minutes`. Video URLs and transcripts are withheld until a path is generated (Part B). Returns 404 for draft, archived, or other-organization courses.
+- `POST /learner/courses/{course_id}/enroll` — No body. Creates an enrollment with `status = 'assessment_pending'`. Returns 404 if the course is not published and in the learner's organization. Returns 409 if already enrolled (duplicate-key race is also caught as 409). Returns `201` with `{id, course_id, status, enrolled_at}`.
+
+### My enrollments
+- `GET /learner/enrollments` — Paginated list of the learner's own enrollments with `onboarding_submitted` flag.
+- `GET /learner/enrollments/{enrollment_id}` — Enrollment detail including `onboarding_result` (the result object, or `null` if not yet submitted).
+
+### Taking the onboarding assessment
+- `GET /learner/enrollments/{enrollment_id}/onboarding-assessment` — Returns `{assessment_id, title, questions: [{id, question_text, options: [{key, text}]}]}`. Questions are ordered by id. `correct_option`, `skill_tag`, and `points` are **never** returned. Returns 409 if the course is no longer published, the assessment is not published, or the learner has already submitted.
+- `POST /learner/enrollments/{enrollment_id}/onboarding-assessment/submit` — Body: `{"answers": [{"question_id": int, "selected_option": string|null}]}`. Every question must have exactly one answer; `selected_option` may be `null` (skipped, treated as incorrect). Scores are computed server-side. Returns 201 with the result object on success; 409 if already submitted; 422 for invalid answers (missing, duplicate, foreign, or invalid option key).
+
+### Result
+- `GET /learner/enrollments/{enrollment_id}/onboarding-result` — Returns `{attempt_id, assessment_id, total_score, skill_scores, submitted_at}` where `skill_scores` maps every skill tag that appears in the assessment to an integer 0–100. Returns 404 if the learner has not submitted yet.
+
+### Rules
+- The onboarding assessment can be taken **exactly once** per enrollment (`attempt_number = 1`). Retakes are not supported.
+- `correct_option`, per-question correctness, `skill_tag` and `points` on questions are never sent to learners.
+- The enrollment status stays `assessment_pending` after submitting the assessment. It becomes `active` only when a learning path is generated (Part B, out of scope here).
+- Scores use **half-up rounding** (12.5 → 13) computed with integers, not Python `round()`.
+- `organization_id` and `user_id` are taken from the JWT only — never from request bodies.
+
+### Known gaps (Learner MVP)
+- **Retaking the onboarding assessment.** The schema supports `attempt_number`, but there is no endpoint.
+- **Path generation, dashboard, module videos and transcripts (Part B).** The module `video_url` and `transcript` are withheld from learner responses until paths are implemented.
+- **Module quizzes for learners, module completion, progress events and the progress bar (Part C).**
+- **Un-enrolling, the `dropped` status and the drop-detection job.**
+- **Welcome email.** It is queued when the path is saved (Part B).
+- **Handling module changes after enrollment.** No policy is defined for learners who already have a path when modules are added, archived, or reordered later.
+- **Admin can unpublish an onboarding assessment** of a published course while no attempts exist. Learners then get 409 until it is re-published.
+- **No frontend.**

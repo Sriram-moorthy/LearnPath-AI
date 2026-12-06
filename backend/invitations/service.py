@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -14,6 +15,9 @@ from backend.repositories.invitation_repository import InvitationRepository
 from backend.repositories.organization_repository import OrganizationRepository
 from backend.repositories.user_repository import UserRepository
 from backend.services.email_sender import EmailMessageData, EmailSender
+
+
+logger = logging.getLogger(__name__)
 
 
 class InvitationError(Exception):
@@ -82,8 +86,16 @@ class InvitationService:
         )
         try:
             self.email_sender.send(message)
-        except Exception:
-            invitation.send_error = "Email delivery failed"
+        except Exception as exc:
+            exc_class = type(exc).__name__
+            # Log the exception class and message only — never the token, link, password, or body.
+            logger.warning(
+                "Invitation %d email send failed: %s: %s",
+                invitation.id,
+                exc_class,
+                exc,
+            )
+            invitation.send_error = exc_class
             self.db.commit()
             raise InvitationError(502, "Invitation saved but the email could not be sent. Use resend.")
         invitation.sent_at = _utcnow()
