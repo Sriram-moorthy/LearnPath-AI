@@ -71,6 +71,11 @@ class GeminiClient(LLMClient):
     def model_name(self) -> str | None:
         return get_settings().llm_model
 
+    @property
+    def is_configured(self) -> bool:
+        settings = get_settings()
+        return bool(settings.llm_api_key and settings.llm_model)
+
     @staticmethod
     def _default_client_factory(*, api_key: str, timeout_ms: int) -> Any:
         return genai.Client(

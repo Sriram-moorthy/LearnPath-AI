@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from backend.assessments.router import router as assessments_router
@@ -34,7 +34,26 @@ def create_app(
     app = FastAPI(title="LearnPath AI")
 
     app.state.limiter = auth_limiter
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+    def _rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+        headers: dict[str, str] = {}
+        try:
+            limit_info = getattr(request.state, "view_rate_limit", None)
+            if limit_info is not None:
+                rate_limit_item, identifiers = limit_info
+                lim = request.app.state.limiter
+                window_stats = lim.limiter.get_window_stats(rate_limit_item, *identifiers)
+                reset_in = 1 + window_stats[0]
+                headers["Retry-After"] = str(max(1, int(reset_in - time.time())))
+        except Exception:
+            pass
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Rate limit exceeded. Please try again later."},
+            headers=headers,
+        )
+
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)
     app.state.email_sender = email_sender or SMTPEmailSender()
     if llm_client is not None:
         app.state.llm_client = llm_client

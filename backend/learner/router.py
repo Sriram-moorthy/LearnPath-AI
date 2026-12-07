@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.responses import JSONResponse
+from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import CurrentUser, require_learner
+from backend.auth.router import limiter
+from backend.auth.security import InvalidTokenError, decode_access_token
+from backend.core.config import get_settings
 from backend.db import get_db_session
+from backend.learner.path_service import PathError, PathService
 from backend.learner.schemas import (
     EnrollResponse,
     EnrollmentDetail,
@@ -16,6 +21,7 @@ from backend.learner.schemas import (
     LearnerCourseListResponse,
     OnboardingAssessmentResponse,
     OnboardingResultResponse,
+    PathResponse,
     SubmitOnboardingRequest,
 )
 from backend.learner.service import LearnerError, LearnerService
@@ -23,7 +29,28 @@ from backend.learner.service import LearnerError, LearnerService
 router = APIRouter(prefix="/learner", tags=["learner"])
 
 
+def _regen_rate_limit() -> str:
+    return get_settings().path_regenerate_rate_limit
+
+
+def _regen_rate_limit_key(request: Request) -> str:
+    auth_header = request.headers.get("authorization")
+    if auth_header and auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+        if token:
+            try:
+                payload = decode_access_token(token)
+                return f"user:{payload.user_id}"
+            except InvalidTokenError:
+                pass
+    return f"ip:{get_remote_address(request)}"
+
+
 def _error_response(exc: LearnerError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+def _path_error_response(exc: PathError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 
@@ -175,3 +202,70 @@ def get_onboarding_result(
         )
     except LearnerError as exc:
         return _error_response(exc)
+
+
+@router.post(
+    "/enrollments/{enrollment_id}/path/generate",
+    response_model=PathResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def generate_path(
+    enrollment_id: int,
+    request: Request,
+    db: Session = Depends(get_db_session),
+    current_user: CurrentUser = Depends(require_learner),
+):
+    service = PathService(db)
+    try:
+        return service.generate_path(
+            enrollment_id=enrollment_id,
+            user_id=current_user.id,
+            organization_id=current_user.organization_id,
+            llm_client=request.app.state.llm_client,
+        )
+    except PathError as exc:
+        return _path_error_response(exc)
+
+
+@router.get(
+    "/enrollments/{enrollment_id}/path",
+    response_model=PathResponse,
+)
+def get_path(
+    enrollment_id: int,
+    db: Session = Depends(get_db_session),
+    current_user: CurrentUser = Depends(require_learner),
+):
+    service = PathService(db)
+    try:
+        return service.get_path(
+            enrollment_id=enrollment_id,
+            user_id=current_user.id,
+            organization_id=current_user.organization_id,
+        )
+    except PathError as exc:
+        return _path_error_response(exc)
+
+
+@router.post(
+    "/enrollments/{enrollment_id}/path/regenerate",
+    response_model=PathResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+@limiter.limit(_regen_rate_limit, key_func=_regen_rate_limit_key)
+def regenerate_path(
+    enrollment_id: int,
+    request: Request,
+    db: Session = Depends(get_db_session),
+    current_user: CurrentUser = Depends(require_learner),
+):
+    service = PathService(db)
+    try:
+        return service.regenerate_path(
+            enrollment_id=enrollment_id,
+            user_id=current_user.id,
+            organization_id=current_user.organization_id,
+            llm_client=request.app.state.llm_client,
+        )
+    except PathError as exc:
+        return _path_error_response(exc)

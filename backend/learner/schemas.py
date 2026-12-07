@@ -56,6 +56,7 @@ class EnrollmentListItem(BaseModel):
     enrolled_at: datetime
     last_activity_at: datetime
     onboarding_submitted: bool
+    has_active_path: bool = False
 
 
 class EnrollmentListResponse(BaseModel):
@@ -111,3 +112,26 @@ class OnboardingResultResponse(BaseModel):
     total_score: int
     skill_scores: dict[str, int]
     submitted_at: datetime
+
+
+# --- Path ---
+
+class PathItemResponse(BaseModel):
+    module_id: int
+    position: int | None
+    is_skipped: bool
+    reason: str | None
+    title: str
+    description: str | None
+    difficulty: str
+    skill_tag: str
+    duration_minutes: int | None
+    video_url: str | None
+
+
+class PathResponse(BaseModel):
+    path_id: int
+    enrollment_id: int
+    fallback_used: bool
+    created_at: datetime
+    items: list[PathItemResponse]

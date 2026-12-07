@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     generate_rate_limit: str = "10/hour"
     transcript_prompt_max_chars: int = 12000
 
+    path_skip_score_threshold: int = 80
+    path_max_regenerations: int = 3
+    path_regenerate_rate_limit: str = "1/10 minutes;5/day"
+
     @field_validator("jwt_secret")
     @classmethod
     def validate_jwt_secret(cls, value: str) -> str:

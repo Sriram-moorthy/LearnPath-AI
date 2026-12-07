@@ -107,10 +107,57 @@ Learners receive accounts via the invitation flow (see Authentication above). On
 
 ### Known gaps (Learner MVP)
 - **Retaking the onboarding assessment.** The schema supports `attempt_number`, but there is no endpoint.
-- **Path generation, dashboard, module videos and transcripts (Part B).** The module `video_url` and `transcript` are withheld from learner responses until paths are implemented.
 - **Module quizzes for learners, module completion, progress events and the progress bar (Part C).**
 - **Un-enrolling, the `dropped` status and the drop-detection job.**
-- **Welcome email.** It is queued when the path is saved (Part B).
 - **Handling module changes after enrollment.** No policy is defined for learners who already have a path when modules are added, archived, or reordered later.
 - **Admin can unpublish an onboarding assessment** of a published course while no attempts exist. Learners then get 409 until it is re-published.
 - **No frontend.**
+
+## Learning path
+
+After submitting the onboarding assessment a learner generates a personalized learning path. The path sequences non-archived modules based on their skill-tag scores and may skip modules whose skill-tag score meets the skip threshold.
+
+### Generating a path
+- `POST /learner/enrollments/{enrollment_id}/path/generate` — Generates the path for an enrollment whose onboarding assessment has been submitted. Returns `201` with the path on success. The enrollment's status moves from `assessment_pending` to `active`.
+  - `409` if the enrollment is not in `assessment_pending` status, an assessment attempt has not been submitted, or a path already exists.
+  - `503` if the LLM is not configured or its circuit breaker is open.
+  - `502` if the LLM returned an invalid response after retries. In both LLM-failure cases a **fallback path** is generated instead (all non-archived modules in `order_index` order, `fallback_used: true`).
+
+### Reading the path
+- `GET /learner/enrollments/{enrollment_id}/path` — Returns the active learning path with its items, sorted placed-first (ascending position) then skipped-last. Each item includes `title`, `description`, `difficulty`, `skill_tag`, `duration_minutes`, and `video_url` (available once a path exists). Returns `404` if no active path exists.
+
+### Regenerating a path
+- `POST /learner/enrollments/{enrollment_id}/path/regenerate` — Requests a new personalized path for an enrollment whose current path was generated with `fallback_used: true`. Deactivates the old path and writes a new one atomically. Returns `201` with the new path.
+  - `409` if no active path exists, the active path is already personalized (`fallback_used: false`), the enrollment is not `active`, or the regeneration cap has been reached.
+  - `503` / `502` on LLM failure. On failure **nothing is saved** — the original fallback path remains active.
+  - Rate-limited per user (`PATH_REGENERATE_RATE_LIMIT`, default `1/10 minutes;5/day`). Exceeding the limit returns `429` with a `Retry-After` header.
+  - Maximum `PATH_MAX_REGENERATIONS` (default `3`) regenerations per enrollment.
+
+### Path response fields
+| Field | Description |
+|---|---|
+| `path_id` | Unique identifier for this path version |
+| `enrollment_id` | The enrollment this path belongs to |
+| `fallback_used` | `true` if the LLM was unavailable and a fallback ordering was used |
+| `created_at` | When this path was saved |
+| `items` | Ordered list of path items (placed first, then skipped) |
+
+Each item in `items`:
+
+| Field | Description |
+|---|---|
+| `module_id` | Module identifier |
+| `position` | 1-based position in the sequence, `null` for skipped modules |
+| `is_skipped` | `true` if the learner's skill score met the skip threshold |
+| `reason` | LLM-generated rationale (or `null` for fallback paths) |
+| `title`, `description`, `difficulty`, `skill_tag`, `duration_minutes`, `video_url` | Module metadata |
+
+### Path-related config
+| Variable | Default | Description |
+|---|---|---|
+| `PATH_SKIP_SCORE_THRESHOLD` | `80` | Minimum skill-tag score (0–100) for a module to be skipped |
+| `PATH_MAX_REGENERATIONS` | `3` | Maximum regenerations per enrollment |
+| `PATH_REGENERATE_RATE_LIMIT` | `1/10 minutes;5/day` | Rate limit for the regenerate endpoint, per user |
+
+### Welcome email
+An `email_logs` row (type `welcome`) is inserted the first time a path is generated for an enrollment. If the email sender is not configured the row is still written, allowing a background job to retry later.

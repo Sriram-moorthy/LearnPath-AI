@@ -9,6 +9,7 @@ from backend.models.assessment import Assessment
 from backend.models.assessment_attempt import AssessmentAttempt
 from backend.models.course import Course
 from backend.models.enrollment import Enrollment
+from backend.models.learner_path import LearnerPath
 
 
 class EnrollmentRepository:
@@ -64,6 +65,17 @@ class EnrollmentRepository:
             .exists()
         )
 
+    def _has_active_path_subquery(self):
+        return (
+            select(LearnerPath.id)
+            .where(
+                LearnerPath.enrollment_id == Enrollment.id,
+                LearnerPath.is_active.is_(True),
+            )
+            .correlate(Enrollment)
+            .exists()
+        )
+
     def list_for_user(
         self,
         *,
@@ -87,6 +99,7 @@ class EnrollmentRepository:
                 Enrollment,
                 Course.title.label("course_title"),
                 self._onboarding_submitted_subquery().label("onboarding_submitted"),
+                self._has_active_path_subquery().label("has_active_path"),
             )
             .join(Course, Course.id == Enrollment.course_id)
             .where(*base_filter)
@@ -100,6 +113,7 @@ class EnrollmentRepository:
                 "enrollment": row[0],
                 "course_title": row[1],
                 "onboarding_submitted": bool(row[2]),
+                "has_active_path": bool(row[3]),
             }
             for row in rows
         ], total
@@ -115,6 +129,7 @@ class EnrollmentRepository:
                 Enrollment,
                 Course.title.label("course_title"),
                 self._onboarding_submitted_subquery().label("onboarding_submitted"),
+                self._has_active_path_subquery().label("has_active_path"),
             )
             .join(Course, Course.id == Enrollment.course_id)
             .where(
@@ -130,4 +145,5 @@ class EnrollmentRepository:
             "enrollment": row[0],
             "course_title": row[1],
             "onboarding_submitted": bool(row[2]),
+            "has_active_path": bool(row[3]),
         }

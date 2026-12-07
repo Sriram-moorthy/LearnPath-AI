@@ -189,6 +189,7 @@ class LearnerService:
                 "enrolled_at": row["enrollment"].enrolled_at,
                 "last_activity_at": row["enrollment"].last_activity_at,
                 "onboarding_submitted": row["onboarding_submitted"],
+                "has_active_path": row["has_active_path"],
             }
             for row in rows
         ]
@@ -226,6 +227,7 @@ class LearnerService:
             "enrolled_at": enrollment.enrolled_at,
             "last_activity_at": enrollment.last_activity_at,
             "onboarding_submitted": row["onboarding_submitted"],
+            "has_active_path": row["has_active_path"],
             "onboarding_result": onboarding_result,
         }
 

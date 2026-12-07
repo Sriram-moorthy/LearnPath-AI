@@ -39,6 +39,11 @@ class LLMClient(ABC):
     def model_name(self) -> str | None:
         return None
 
+    @property
+    def is_configured(self) -> bool:
+        """Return False when the client lacks the credentials to make calls."""
+        return True
+
     @abstractmethod
     def generate_json(
         self,

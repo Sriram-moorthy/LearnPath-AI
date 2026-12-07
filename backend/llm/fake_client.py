@@ -42,6 +42,10 @@ class FakeLLMClient(LLMClient):
     def model_name(self) -> str | None:
         return self._model
 
+    @property
+    def is_configured(self) -> bool:
+        return not self.not_configured
+
     def queue_response(self, response: Any) -> None:
         self._responses.append(response)
 
