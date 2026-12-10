@@ -159,5 +159,32 @@ Each item in `items`:
 | `PATH_MAX_REGENERATIONS` | `3` | Maximum regenerations per enrollment |
 | `PATH_REGENERATE_RATE_LIMIT` | `1/10 minutes;5/day` | Rate limit for the regenerate endpoint, per user |
 
+## Progress tracking
+
+### Flow
+- `GET /learner/enrollments/{enrollment_id}/progress` — Returns the learner's progress summary (`status`, `completion_percent`, `completed_count`, `total_count`, `next_module_id`, `last_activity_at`, and non-skipped `items` ordered by `position`). Uses a constant number of queries regardless of module count. Returns `404` if the enrollment is not the learner's or has no active path.
+- `POST /learner/enrollments/{enrollment_id}/modules/{module_id}/start` — Records a `started` event (`ON CONFLICT DO NOTHING`) and updates `last_activity_at`. Returns `200` with the updated progress summary.
+- `POST /learner/enrollments/{enrollment_id}/modules/{module_id}/complete` — Records `started` (if missing) and `completed` events (`ON CONFLICT DO NOTHING`), enforces the module quiz gate, and sets the enrollment to `completed` with `completed_at` when every non-skipped item in the active path is completed.
+- `GET /learner/enrollments/{enrollment_id}/modules/{module_id}/quiz` — Returns the module's published quiz (`quiz_id`, `title`, `pass_percent`, `attempts_count`, and ordered `questions` without `correct_option`, `skill_tag`, or `points`). Returns `404` if no published quiz exists.
+- `POST /learner/enrollments/{enrollment_id}/modules/{module_id}/quiz/submit` — Validates one answer per question, scores with half-up integer rounding via `scoring.py`, stores the attempt (`attempt_number` increments on unlimited retakes) and `attempt_answers`, updates `last_activity_at`, and returns `201` with `{attempt_id, attempt_number, total_score, passed, pass_percent}`. Does not auto-complete the module.
+- `GET /learner/enrollments` and `GET /learner/enrollments/{enrollment_id}` also include `completion_percent` (`int`, or `null` when there is no active path), computed via grouped queries without N+1.
+
+### Completion rules, quiz gate, and idempotency
+- **No sequencing lock:** Learners can start and complete non-skipped modules in any order; `next_module_id` points to the first incomplete item by `position`.
+- **Quiz gate:** If a module has a `published` `module_quiz` with `pass_percent` not `null`, `complete` requires at least one passing attempt (`passed = true`); otherwise it returns `409` (`"Pass the module quiz first"`). A draft quiz, no quiz, or a quiz with `pass_percent = null` does not gate completion.
+- **Idempotency & regeneration:** `progress_events` is append-only (`ON CONFLICT DO NOTHING` on `(enrollment_id, module_id, event_type)`), preserving the first `occurred_at`. Events belong to `(enrollment_id, module_id)` rather than a path, so progress survives path regeneration.
+- **Reactivation & completed lock:** Any write action (`start`, `complete`, `quiz/submit`) on a `dropped` enrollment reactivates it to `active` and clears `dropped_at` and `dropped_module_id`. Writes on a `completed` enrollment return `409` (`"Course already completed"`).
+- **Polling:** The progress endpoint is designed to be polled by the frontend (~every 10s) with a constant query count.
+
+### Known gaps (Progress tracking MVP)
+- No admin analytics, at-risk learners, or drop-off module reports (Part E).
+- No daily drop-detection job or emails, including course-completion emails (Part D). Only reactivation on learner action is implemented here.
+- No locking of modules until earlier ones are completed.
+- No retake limits or cooldowns for module quizzes, and no per-question wrong-answer feedback.
+- No tracking of video playback or time spent.
+- No quizzes for skipped modules.
+- No real-time push (SSE); the frontend polls `GET /progress`.
+- No frontend.
+
 ### Welcome email
 An `email_logs` row (type `welcome`) is inserted the first time a path is generated for an enrollment. If the email sender is not configured the row is still written, allowing a background job to retry later.

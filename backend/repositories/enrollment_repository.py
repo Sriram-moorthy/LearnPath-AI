@@ -10,6 +10,7 @@ from backend.models.assessment_attempt import AssessmentAttempt
 from backend.models.course import Course
 from backend.models.enrollment import Enrollment
 from backend.models.learner_path import LearnerPath
+from backend.repositories.progress_repository import ProgressRepository
 
 
 class EnrollmentRepository:
@@ -108,12 +109,19 @@ class EnrollmentRepository:
             .limit(page_size)
         )
         rows = self.db.execute(stmt).all()
+        enrollment_ids = [row[0].id for row in rows]
+        percents = ProgressRepository(self.db).get_completion_percents_for_enrollments(
+            enrollment_ids
+        )
         return [
             {
                 "enrollment": row[0],
                 "course_title": row[1],
                 "onboarding_submitted": bool(row[2]),
                 "has_active_path": bool(row[3]),
+                "completion_percent": (
+                    percents.get(row[0].id, 0) if bool(row[3]) else None
+                ),
             }
             for row in rows
         ], total
@@ -141,9 +149,17 @@ class EnrollmentRepository:
         row = self.db.execute(stmt).one_or_none()
         if row is None:
             return None
+        has_active_path = bool(row[3])
+        completion_percent = None
+        if has_active_path:
+            percents = ProgressRepository(
+                self.db
+            ).get_completion_percents_for_enrollments([row[0].id])
+            completion_percent = percents.get(row[0].id, 0)
         return {
             "enrollment": row[0],
             "course_title": row[1],
             "onboarding_submitted": bool(row[2]),
-            "has_active_path": bool(row[3]),
+            "has_active_path": has_active_path,
+            "completion_percent": completion_percent,
         }

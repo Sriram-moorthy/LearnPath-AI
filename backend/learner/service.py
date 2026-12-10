@@ -190,6 +190,7 @@ class LearnerService:
                 "last_activity_at": row["enrollment"].last_activity_at,
                 "onboarding_submitted": row["onboarding_submitted"],
                 "has_active_path": row["has_active_path"],
+                "completion_percent": row["completion_percent"],
             }
             for row in rows
         ]
@@ -228,6 +229,7 @@ class LearnerService:
             "last_activity_at": enrollment.last_activity_at,
             "onboarding_submitted": row["onboarding_submitted"],
             "has_active_path": row["has_active_path"],
+            "completion_percent": row["completion_percent"],
             "onboarding_result": onboarding_result,
         }
 

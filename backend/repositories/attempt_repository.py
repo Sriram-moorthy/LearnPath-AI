@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.models.assessment_attempt import AssessmentAttempt
@@ -62,3 +62,35 @@ class AttemptRepository:
         ]
         self.db.add_all(rows)
         self.db.flush()
+
+    def count_attempts(self, enrollment_id: int, assessment_id: int) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(AssessmentAttempt)
+            .where(
+                AssessmentAttempt.enrollment_id == enrollment_id,
+                AssessmentAttempt.assessment_id == assessment_id,
+            )
+        )
+        return int(self.db.execute(stmt).scalar_one())
+
+    def get_max_attempt_number(self, enrollment_id: int, assessment_id: int) -> int:
+        stmt = select(
+            func.coalesce(func.max(AssessmentAttempt.attempt_number), 0)
+        ).where(
+            AssessmentAttempt.enrollment_id == enrollment_id,
+            AssessmentAttempt.assessment_id == assessment_id,
+        )
+        return int(self.db.execute(stmt).scalar_one())
+
+    def has_passed_attempt(self, enrollment_id: int, assessment_id: int) -> bool:
+        stmt = (
+            select(AssessmentAttempt.id)
+            .where(
+                AssessmentAttempt.enrollment_id == enrollment_id,
+                AssessmentAttempt.assessment_id == assessment_id,
+                AssessmentAttempt.passed.is_(True),
+            )
+            .limit(1)
+        )
+        return self.db.execute(stmt).scalar_one_or_none() is not None

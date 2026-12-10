@@ -57,6 +57,7 @@ class EnrollmentListItem(BaseModel):
     last_activity_at: datetime
     onboarding_submitted: bool
     has_active_path: bool = False
+    completion_percent: int | None = None
 
 
 class EnrollmentListResponse(BaseModel):
@@ -135,3 +136,52 @@ class PathResponse(BaseModel):
     fallback_used: bool
     created_at: datetime
     items: list[PathItemResponse]
+
+
+# --- Progress ---
+
+class ProgressItemResponse(BaseModel):
+    module_id: int
+    position: int
+    title: str
+    skill_tag: str
+    status: str
+    started_at: datetime | None
+    completed_at: datetime | None
+    has_quiz: bool
+    quiz_passed: bool | None
+
+
+class ProgressSummaryResponse(BaseModel):
+    enrollment_id: int
+    status: str
+    completion_percent: int
+    completed_count: int
+    total_count: int
+    next_module_id: int | None
+    last_activity_at: datetime
+    items: list[ProgressItemResponse]
+
+
+# --- Module quiz ---
+
+class ModuleQuizResponse(BaseModel):
+    quiz_id: int
+    title: str
+    pass_percent: int | None
+    attempts_count: int
+    questions: list[OnboardingQuestionItem]
+
+
+class SubmitQuizRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answers: list[SubmitAnswerItem]
+
+
+class ModuleQuizAttemptResponse(BaseModel):
+    attempt_id: int
+    attempt_number: int
+    total_score: int
+    passed: bool | None
+    pass_percent: int | None

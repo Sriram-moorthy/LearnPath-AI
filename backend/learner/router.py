@@ -13,16 +13,21 @@ from backend.auth.security import InvalidTokenError, decode_access_token
 from backend.core.config import get_settings
 from backend.db import get_db_session
 from backend.learner.path_service import PathError, PathService
+from backend.learner.progress_service import ProgressError, ProgressService
 from backend.learner.schemas import (
     EnrollResponse,
     EnrollmentDetail,
     EnrollmentListResponse,
     LearnerCourseDetail,
     LearnerCourseListResponse,
+    ModuleQuizAttemptResponse,
+    ModuleQuizResponse,
     OnboardingAssessmentResponse,
     OnboardingResultResponse,
     PathResponse,
+    ProgressSummaryResponse,
     SubmitOnboardingRequest,
+    SubmitQuizRequest,
 )
 from backend.learner.service import LearnerError, LearnerService
 
@@ -51,6 +56,10 @@ def _error_response(exc: LearnerError) -> JSONResponse:
 
 
 def _path_error_response(exc: PathError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+def _progress_error_response(exc: ProgressError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 
@@ -269,3 +278,114 @@ def regenerate_path(
         )
     except PathError as exc:
         return _path_error_response(exc)
+
+
+@router.get(
+    "/enrollments/{enrollment_id}/progress",
+    response_model=ProgressSummaryResponse,
+)
+def get_progress(
+    enrollment_id: int,
+    db: Session = Depends(get_db_session),
+    current_user: CurrentUser = Depends(require_learner),
+):
+    service = ProgressService(db)
+    try:
+        return service.get_progress(
+            enrollment_id=enrollment_id,
+            user_id=current_user.id,
+            organization_id=current_user.organization_id,
+        )
+    except ProgressError as exc:
+        return _progress_error_response(exc)
+
+
+@router.post(
+    "/enrollments/{enrollment_id}/modules/{module_id}/start",
+    response_model=ProgressSummaryResponse,
+)
+def start_module(
+    enrollment_id: int,
+    module_id: int,
+    db: Session = Depends(get_db_session),
+    current_user: CurrentUser = Depends(require_learner),
+):
+    service = ProgressService(db)
+    try:
+        return service.start_module(
+            enrollment_id=enrollment_id,
+            module_id=module_id,
+            user_id=current_user.id,
+            organization_id=current_user.organization_id,
+        )
+    except ProgressError as exc:
+        return _progress_error_response(exc)
+
+
+@router.post(
+    "/enrollments/{enrollment_id}/modules/{module_id}/complete",
+    response_model=ProgressSummaryResponse,
+)
+def complete_module(
+    enrollment_id: int,
+    module_id: int,
+    db: Session = Depends(get_db_session),
+    current_user: CurrentUser = Depends(require_learner),
+):
+    service = ProgressService(db)
+    try:
+        return service.complete_module(
+            enrollment_id=enrollment_id,
+            module_id=module_id,
+            user_id=current_user.id,
+            organization_id=current_user.organization_id,
+        )
+    except ProgressError as exc:
+        return _progress_error_response(exc)
+
+
+@router.get(
+    "/enrollments/{enrollment_id}/modules/{module_id}/quiz",
+    response_model=ModuleQuizResponse,
+)
+def get_module_quiz(
+    enrollment_id: int,
+    module_id: int,
+    db: Session = Depends(get_db_session),
+    current_user: CurrentUser = Depends(require_learner),
+):
+    service = ProgressService(db)
+    try:
+        return service.get_module_quiz(
+            enrollment_id=enrollment_id,
+            module_id=module_id,
+            user_id=current_user.id,
+            organization_id=current_user.organization_id,
+        )
+    except ProgressError as exc:
+        return _progress_error_response(exc)
+
+
+@router.post(
+    "/enrollments/{enrollment_id}/modules/{module_id}/quiz/submit",
+    response_model=ModuleQuizAttemptResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_module_quiz(
+    enrollment_id: int,
+    module_id: int,
+    payload: SubmitQuizRequest,
+    db: Session = Depends(get_db_session),
+    current_user: CurrentUser = Depends(require_learner),
+):
+    service = ProgressService(db)
+    try:
+        return service.submit_module_quiz(
+            enrollment_id=enrollment_id,
+            module_id=module_id,
+            user_id=current_user.id,
+            organization_id=current_user.organization_id,
+            request=payload,
+        )
+    except ProgressError as exc:
+        return _progress_error_response(exc)
