@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     )
 
     database_url: str = "postgresql+psycopg2://localhost/learnpath_ai"
+    redis_url: str = "redis://localhost:6379/0"
 
     jwt_secret: str = Field(...)
     jwt_algorithm: str = "HS256"

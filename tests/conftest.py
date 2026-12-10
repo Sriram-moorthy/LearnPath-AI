@@ -47,6 +47,10 @@ from backend.db import reset_db_state  # noqa: E402
 reset_settings()
 reset_db_state()
 
+from backend.jobs.celery_app import celery_app  # noqa: E402
+
+celery_app.conf.update(task_always_eager=True, task_eager_propagates=True)
+
 
 def _ensure_test_database_exists(dev_url: str, test_url: str) -> None:
     dev = urlparse(dev_url)

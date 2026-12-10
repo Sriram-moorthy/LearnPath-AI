@@ -35,6 +35,33 @@ Refresh cookies are set with `HttpOnly`, `Secure` (configurable), `SameSite` (co
 - No bulk CSV invitations.
 - No grace window for concurrent refresh requests; two simultaneous refreshes can trigger reuse detection and log the user out.
 
+## Background jobs
+
+Celery provides separate worker pools for email delivery and maintenance jobs, while Redis serves as the broker so web requests can enqueue work without running it inline. No email, summary, or drop-detection task is implemented yet.
+
+Set `REDIS_URL` in `backend/.env` for local development. To start the Redis broker, the email and maintenance workers, and the single beat scheduler:
+
+```bash
+docker compose up -d redis worker-emails worker-maintenance beat
+```
+
+Compose reads the workers' application settings from `backend/.env`, points Redis at the `redis` service, and rewrites the database hostname to `host.docker.internal` while preserving the configured credentials. Keep PostgreSQL reachable from the host on its configured port.
+
+Check service health and logs:
+
+```bash
+docker compose ps
+docker compose logs -f worker-emails worker-maintenance beat
+```
+
+The maintenance worker can be smoke-tested by dispatching the ping task; it logs a line when consumed:
+
+```bash
+docker compose exec worker-maintenance celery -A backend.jobs.celery_app:celery_app call backend.jobs.maintenance.ping
+```
+
+Stop the services with `docker compose down`. Redis data remains in its named volume. Future tasks should open their own database session and accept only record IDs as arguments. Task names under `backend.jobs.emails.*` route to `emails`; names under `backend.jobs.maintenance.*` route to `maintenance`.
+
 ## Course management
 
 ### Admin flow
